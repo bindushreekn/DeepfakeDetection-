@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Deepfake Detection - Video Upload</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>Upload Video for Deepfake Detection</h1>
+
+    {% if uploaded_video %}
+      <div class="player">
+        <video src="{{ uploaded_video }}" controls width="480"></video>
+      </div>
+
+      <div class="result">
+        <h2>Result: {{ label }}</h2>
+        <p>Confidence: {{ confidence }}</p>
+      </div>
+
+      <h3>Extracted Frames Used for Prediction</h3>
+      <div class="frames-container">
+        {% for frame in frames %}
+          <img src="data:image/jpeg;base64,{{ frame }}" class="frame-thumb" />
+        {% endfor %}
+      </div>
+    {% else %}
+      <form action="/upload_video" method="post" enctype="multipart/form-data">
+        <input type="file" name="video" accept="video/*" required />
+        <button type="submit">Upload</button>
+      </form>
+    {% endif %}
+  </div>
+</body>
+</html>

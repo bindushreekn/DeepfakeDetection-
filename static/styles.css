@@ -1,0 +1,28 @@
+.frames-container {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    max-width: 100%;
+}
+
+.frame-thumb {
+    height: 80px;
+    width: auto;
+    border-radius: 8px;
+    object-fit: cover;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+}
+
+/* Basic layout for template */
+body { font-family: Inter, Arial, sans-serif; background: #0f1419; color: #fff; padding: 32px; }
+.container { max-width: 1100px; margin: 0 auto; }
+.player { margin-bottom: 16px; }
+.result { margin: 12px 0; }
+button { background: #7c3aed; border: none; color: white; padding: 8px 12px; border-radius: 6px; }

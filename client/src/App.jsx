@@ -1,149 +1,360 @@
 import { useState, useEffect } from "react";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
-import { BsUpload } from "react-icons/bs";
 import { CiImageOn, CiVideoOn } from "react-icons/ci";
+import { FiLogOut } from "react-icons/fi";
 import { DNA } from "react-loader-spinner";
 import { motion } from "framer-motion";
-import useHover from "./hooks/useHover";
+import "./App.css";
 
 const App = () => {
   const BASEURL = "http://localhost:8000";
-  const [videoUrl, setVideoUrl] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
+
+  const [mediaUrl, setMediaUrl] = useState("");
+  const [mediaType, setMediaType] = useState(null);
   const [selectedFile, setSelectedFile] = useState(null);
-  const [result, setResult] = useState("");
+  const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [frames, setFrames] = useState([]);
-  
-  const [isHover, hoverRef] = useHover();
-  const [isHover2, hoverRef2] = useHover();
+  const [modelLoaded, setModelLoaded] = useState(false);
+
+  // Check model status on mount
+  useEffect(() => {
+    const checkModel = async () => {
+      try {
+        const res = await fetch(`${BASEURL}/`);
+        const data = await res.json();
+        setModelLoaded(data.model_loaded ?? false);
+      } catch (e) {
+        console.warn("Could not check model status:", e);
+        setModelLoaded(false);
+      }
+    };
+    checkModel();
+    const interval = setInterval(checkModel, 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   const handleUpload = (e, type) => {
     const file = e.target.files[0];
+    if (!file) return;
+
     setSelectedFile(file);
+    setMediaType(type);
+    setResult(null);
 
     const reader = new FileReader();
     reader.onloadend = () => {
-      type === "video" ? setVideoUrl(reader.result) : setImageUrl(reader.result);
+      setMediaUrl(reader.result);
     };
     reader.readAsDataURL(file);
   };
 
-  const predict = async (type) => {
+  const handlePredict = async () => {
+    if (!selectedFile) {
+      toast.error("No file selected");
+      return;
+    }
+    if (!modelLoaded) {
+      toast.error("Model not loaded");
+      return;
+    }
+
     try {
       setLoading(true);
       const formData = new FormData();
-      formData.append(type, selectedFile);
+      formData.append(mediaType, selectedFile);
+      const endpoint =
+        mediaType === "video" ? "predictVideo" : "predictImage";
 
-      const res = await fetch(`${BASEURL}/predict${type.charAt(0).toUpperCase() + type.slice(1)}`, {
+      const res = await fetch(`${BASEURL}/${endpoint}`, {
         method: "POST",
         body: formData,
       });
 
       const data = await res.json();
-      setResult(data);
-      setLoading(false);
-      toast.success("Predicted Successfully");
+      if (res.ok) {
+        setResult(data);
+        toast.success("Prediction complete");
+      } else {
+        toast.error(data.error || "Prediction failed");
+      }
     } catch (error) {
-      toast.error("API Error!");
+      toast.error("API Error: " + error.message);
+    } finally {
       setLoading(false);
     }
   };
 
-  const reset = () => {
-    setVideoUrl("");
-    setImageUrl("");
+  const handleReset = () => {
+    setMediaUrl("");
+    setMediaType(null);
     setSelectedFile(null);
-    setResult("");
-    setFrames([]);
+    setResult(null);
   };
 
-  useEffect(() => {
-    if (videoUrl) extractFrames();
-  }, [videoUrl]);
-
-  const extractFrames = () => {
-	const video = document.createElement("video");
-	video.src = videoUrl;
-	video.crossOrigin = "anonymous";
-	video.currentTime = 0;
-  
-	video.onloadeddata = () => {
-	  const canvas = document.createElement("canvas");
-	  const ctx = canvas.getContext("2d");
-  
-	  const captureFrame = (time) => {
-		if (time >= video.duration) return;
-		
-		video.currentTime = time;
-		video.onseeked = () => {
-		  canvas.width = video.videoWidth;
-		  canvas.height = video.videoHeight;
-		  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-		  
-		  setFrames((prevFrames) => [...prevFrames, canvas.toDataURL("image/png")]); // Update instantly
-		  captureFrame(time + 1);
-		};
-	  };
-	  captureFrame(0);
-	};
+  const handleLogout = () => {
+    handleReset();
+    toast.info("Ready for new analysis");
   };
-  
+
+  // Determine display label and color based on prediction result
+  let displayLabel = "—";
+  let displayColor = "text-gray-400";
+  let confidencePercent = null;
+  let isLowConfidence = false;
+
+  if (result) {
+    if (result.result === 0) {
+      displayLabel = "REAL";
+      displayColor = "text-green-400";
+    } else if (result.result === 1) {
+      displayLabel = "FAKE";
+      displayColor = "text-red-400";
+    } else {
+      displayLabel = "NO FACE";
+      displayColor = "text-yellow-400";
+    }
+
+    if (result.confidence !== null && !isNaN(result.confidence)) {
+      confidencePercent = Math.round(result.confidence * 100 * 100) / 100;
+      isLowConfidence =
+        result.details?.low_confidence ?? confidencePercent < 40;
+    }
+  }
+
+  const extractedFrames = result?.details?.extracted_frames || [];
+  const framePredictions = result?.details?.frame_predictions || [];
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-r from-purple-500 to-blue-500 p-4 text-white">
-      <h1 className="text-4xl font-extrabold mb-8 text-center">Deepfake Detection</h1>
+    <div className="app-container">
+      <div className="animated-bg">
+        <div className="blob blob-1"></div>
+        <div className="blob blob-2"></div>
+        <div className="blob blob-3"></div>
+      </div>
 
-      {!videoUrl && !imageUrl && (
-        <div className="flex flex-wrap justify-center gap-8">
-          {[{ label: "Upload Video", type: "video", ref: hoverRef, hover: isHover, icon: <CiVideoOn size={70} /> },
-            { label: "Upload Image", type: "image", ref: hoverRef2, hover: isHover2, icon: <CiImageOn size={70} /> }].map(({ label, type, ref, hover, icon }) => (
-            <label key={type} ref={ref} className="flex flex-col items-center justify-center gap-3 w-56 h-56 rounded-xl p-5 border-4 border-white border-dashed bg-white/20 hover:bg-white/40 transition-all cursor-pointer">
-              <div className="text-lg font-semibold">{label}</div>
-              <motion.div animate={{ scale: hover ? 1.2 : 1 }}>{hover ? <BsUpload size={70} /> : icon}</motion.div>
-              <input type="file" accept={`${type}/*`} onChange={(e) => handleUpload(e, type)} className="hidden" />
-            </label>
-          ))}
-        </div>
-      )}
-
-      {(videoUrl || imageUrl) && (
-        <div className="mt-8 flex flex-col items-center gap-6">
-          {videoUrl && <video src={videoUrl} controls className="w-96 rounded-lg shadow-lg" />}
-          {imageUrl && <img src={imageUrl} alt="Uploaded" className="w-96 rounded-lg shadow-lg" />}
-          {frames.length > 0 && (
-		    <div className="max-w-[384px] h-24 overflow-x-auto flex gap-2 border-2 border-white/30 p-2 rounded-lg">
-		      {frames.map((frame, index) => (
-		        <img key={index} src={frame} alt={`Frame ${index}`} className="w-20 h-16 rounded shadow-md" />
-		      ))}
-		    </div>
-		  )}
-          {result && (
-            <motion.div className="text-xl font-bold p-3 rounded-xl bg-white/20" animate={{ scale: [0.8, 1] }}>
-              Prediction Result: {result.result === 0 ? (
-                <span className="text-green-400">Real</span>
-              ) : result.result === 1 ? (
-                <span className="text-red-400">Fake</span>
-              ) : (
-                <span className="text-gray-400">No Face Detected</span>
-              )}
-            </motion.div>
-          )}
-
-          <div className="flex gap-4">
-		  <motion.button onClick={reset} className="px-6 py-3 border-2 border-dotted border-red-500 text-white hover:bg-red-500/100 transition-all font-semibold rounded-xl"> Try Another </motion.button>         
-		  {videoUrl && !result && (
-			<motion.button onClick={() => predict("video")} className="px-6 py-3 border-2 border-dotted border-green-500 text-white hover:bg-green-500 transition-all font-semibold rounded-xl"> Predict Video </motion.button>   
-          )}
-          {imageUrl && !result && (
-			<motion.button onClick={() => predict("image")} className="px-6 py-3 border-2 border-dotted border-green-500 text-white hover:bg-green-500 transition-all font-semibold rounded-xl">Predict Image</motion.button>
-          )}
+      <nav className="navbar">
+        <div className="navbar-content">
+          <h1 className="navbar-title">🔍 Deepfake Detection</h1>
+          <div className="navbar-actions">
+            {mediaUrl && (
+              <button
+                onClick={handleLogout}
+                className="btn btn-icon"
+                title="Start Over"
+              >
+                <FiLogOut size={20} />
+              </button>
+            )}
           </div>
         </div>
-      )}
+      </nav>
 
-      {loading && <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50"><DNA visible={true} height="150" width="150" /><p className="text-lg font-semibold mt-4">Processing, please wait...</p></div>}
-      <ToastContainer position="top-center" />
+      <div className="main-content">
+        {!mediaUrl ? (
+          <motion.div
+            className="upload-section"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+          >
+            <h2 className="upload-title">Upload File for Analysis</h2>
+            <div className="upload-cards">
+              <label className="upload-card">
+                <div className="card-content">
+                  <CiImageOn size={60} />
+                  <span className="card-label">Upload Image</span>
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleUpload(e, "image")}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="upload-card">
+                <div className="card-content">
+                  <CiVideoOn size={60} />
+                  <span className="card-label">Upload Video</span>
+                </div>
+                <input
+                  type="file"
+                  accept="video/*"
+                  onChange={(e) => handleUpload(e, "video")}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </motion.div>
+        ) : (
+          <div className="split-container">
+            {/* LEFT: Media Section */}
+            <motion.div
+              className="media-section"
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+            >
+              <div className="media-card">
+                {mediaType === "video" ? (
+                  <video src={mediaUrl} controls className="media-preview" />
+                ) : (
+                  <img src={mediaUrl} alt="Uploaded" className="media-preview" />
+                )}
+              </div>
+              {!loading && !result && (
+                <motion.button
+                  onClick={handlePredict}
+                  className="btn btn-primary"
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                >
+                  Analyze
+                </motion.button>
+              )}
+            </motion.div>
+
+            {/* RIGHT: Results + Frames Section */}
+            <motion.div
+              className="result-section"
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+            >
+              {loading ? (
+                <div className="loading-container">
+                  <DNA
+                    visible={true}
+                    height="80"
+                    width="80"
+                    ariaLabel="dna-loading"
+                    wrapperClass="dna-wrapper"
+                  />
+                  <p className="loading-text">Analyzing...</p>
+                </div>
+              ) : result ? (
+                <div className="result-content">
+                  {/* Prediction Result Card */}
+                  <motion.div
+                    className="result-card"
+                    initial={{ scale: 0.9, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                  >
+                    <div className={`result-label ${displayColor}`}>
+                      {displayLabel}
+                    </div>
+
+                    {confidencePercent !== null && (
+                      <div className="confidence-section">
+                        <svg className="confidence-gauge" viewBox="0 0 120 120">
+                          <defs>
+                            <linearGradient id="gaugeGradient">
+                              <stop offset="0%" stopColor="#7C3AED" />
+                              <stop offset="100%" stopColor="#06B6D4" />
+                            </linearGradient>
+                          </defs>
+                          <circle
+                            cx="60"
+                            cy="60"
+                            r="50"
+                            fill="none"
+                            stroke="#2d3748"
+                            strokeWidth="8"
+                          />
+                          <circle
+                            cx="60"
+                            cy="60"
+                            r="50"
+                            fill="none"
+                            stroke="url(#gaugeGradient)"
+                            strokeWidth="8"
+                            strokeDasharray={`${(confidencePercent / 100) * 314} 314`}
+                            strokeLinecap="round"
+                            transform="rotate(-90 60 60)"
+                          />
+                          <text
+                            x="60"
+                            y="70"
+                            textAnchor="middle"
+                            className="gauge-text"
+                          >
+                            {confidencePercent.toFixed(2)}%
+                          </text>
+                        </svg>
+                        {isLowConfidence && (
+                          <div className="low-confidence-warning">
+                            ⚠️ Low Confidence ({confidencePercent.toFixed(2)}%)
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+
+
+                    {/* Video Stats */}
+                    {mediaType === "video" && result.details && (
+                      <div className="video-stats">
+                        <p>
+                          <span className="stat-label">Frames Sampled:</span>{" "}
+                          {result.details.frames_sampled}
+                        </p>
+                        <p>
+                          <span className="stat-label">Faces Detected:</span>{" "}
+                          {result.details.frames_with_faces}
+                        </p>
+                        <p>
+                          <span className="stat-label">Winning Votes:</span>{" "}
+                          {result.details.winning_votes} /{" "}
+                          {result.details.frames_with_faces}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="result-actions">
+                      <motion.button
+                        onClick={handleReset}
+                        className="btn btn-secondary"
+                        whileHover={{ scale: 1.05 }}
+                      >
+                        Try Another
+                      </motion.button>
+                    </div>
+                  </motion.div>
+
+                  {/* Extracted Frames Gallery (for videos) - Horizontal Strip */}
+                  {mediaType === "video" && extractedFrames.length > 0 && (
+                    <motion.div
+                      className="frames-gallery"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.3 }}
+                    >
+                      <h3 className="frames-title">
+                        Extracted Frames ({extractedFrames.length})
+                      </h3>
+                      <div className="frames-container">
+                        {extractedFrames.map((frame, idx) => (
+                          <img
+                            key={idx}
+                            src={frame.data}
+                            alt={`Frame ${frame.frame_index}`}
+                            className="frame-thumb"
+                          />
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </div>
+              ) : (
+                <div className="placeholder-text">
+                  Click "Analyze" to get results
+                </div>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </div>
+
+      <ToastContainer position="top-right" autoClose={3000} />
     </div>
   );
 };
